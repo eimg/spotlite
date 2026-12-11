@@ -44,6 +44,13 @@ final class LauncherPanel: NSPanel {
         }
         makeKeyAndOrderFront(nil)
         model.focus(false)
+        // On first presentation SwiftUI may attach the search field on the next run-loop turn.
+        if !(firstResponder is NSTextView) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isKeyWindow, !(self.firstResponder is NSTextView) else { return }
+                self.model.focus(false)
+            }
+        }
     }
 
     func hide() {

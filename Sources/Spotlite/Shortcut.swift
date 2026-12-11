@@ -43,7 +43,10 @@ struct Shortcut: Codable, Equatable {
     }
 
     var reserved: Bool {
-        if modifiers == cmdKey && [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_Comma].contains(Int(code)) { return true }
+        // A global binding must not swallow the palette's editing and action shortcuts.
+        let commands = [kVK_ANSI_Q, kVK_ANSI_W, kVK_ANSI_Comma, kVK_ANSI_A, kVK_ANSI_C,
+                        kVK_ANSI_X, kVK_ANSI_V, kVK_ANSI_Z, kVK_ANSI_R, kVK_Return, kVK_ANSI_KeypadEnter]
+        if modifiers == cmdKey && commands.contains(Int(code)) { return true }
         var raw: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&raw) == noErr,
               let entries = raw?.takeRetainedValue() as? [[String: Any]] else { return false }

@@ -33,9 +33,15 @@ public enum Generator: String, CaseIterable, Sendable {
             while chars.count < count { chars.append(pool.randomElement()!) }
             return .values([String(chars.shuffled())])
         case .number:
-            let parts = input.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "…" })
-            guard parts.count <= 2, let low = Int(parts.count == 2 ? String(parts[0]) : "1"),
-                  let high = Int(parts.last.map(String.init) ?? "100"), low <= high else {
+            let parts: [String]
+            if input.contains(",") || input.contains("…") {
+                parts = input.components(separatedBy: CharacterSet(charactersIn: ",…"))
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+            } else {
+                parts = input.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+            }
+            guard parts.count <= 2, let low = Int(parts.count == 2 ? parts[0] : "1"),
+                  let high = Int(parts.last ?? "100"), low <= high else {
                 return .error("Enter a range such as 10 500.")
             }
             return .values([String(Int.random(in: low...high))])

@@ -26,18 +26,17 @@ private struct SearchField: NSViewRepresentable {
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setAccessibilityLabel("Spotlite input")
         model.focus = { [weak field, weak model] select in
-            Task { @MainActor in
-                guard let field, let model, let window = field.window, window.isVisible else { return }
-                if field.stringValue != model.text { field.stringValue = model.text }
-                window.makeFirstResponder(field)
-                if let editor = field.currentEditor() as? NSTextView {
-                    editor.isAutomaticQuoteSubstitutionEnabled = false
-                    editor.isAutomaticDashSubstitutionEnabled = false
-                    editor.isAutomaticTextReplacementEnabled = false
-                    editor.isContinuousSpellCheckingEnabled = false
-                    editor.setSelectedRange(select ? NSRange(location: 0, length: model.text.utf16.count)
-                                                   : NSRange(location: model.text.utf16.count, length: 0))
-                }
+            // Flush the editor before the next queued key event, even when SwiftUI hasn't redrawn yet.
+            guard let field, let model, let window = field.window, window.isVisible else { return }
+            if field.stringValue != model.text { field.stringValue = model.text }
+            window.makeFirstResponder(field)
+            if let editor = field.currentEditor() as? NSTextView {
+                editor.isAutomaticQuoteSubstitutionEnabled = false
+                editor.isAutomaticDashSubstitutionEnabled = false
+                editor.isAutomaticTextReplacementEnabled = false
+                editor.isContinuousSpellCheckingEnabled = false
+                editor.setSelectedRange(select ? NSRange(location: 0, length: model.text.utf16.count)
+                                               : NSRange(location: model.text.utf16.count, length: 0))
             }
         }
         return field
@@ -314,9 +313,12 @@ struct PaletteView: View {
                 shortcut(model.tool == .ports ? "Refresh" : "Regenerate", "⌘R")
             }
             if model.tool == .ports {
-                Button { if let target = model.ports[safe: model.index] { model.refresh(terminating: target) } } label: {
-                    shortcut("Terminate", "⌘↵")
-                }.buttonStyle(.plain).foregroundStyle(.red).disabled(model.busy || model.count == 0)
+                if model.terminationTarget != nil {
+                    Button(action: model.terminateSelection) { shortcut("Terminate", "⌘↵") }
+                        .buttonStyle(.plain).foregroundStyle(.red).disabled(model.busy)
+                } else if model.count > 0 {
+                    shortcut("Select", "↵")
+                }
             } else if model.tool == nil || (model.tool == .random && model.generator == nil) {
                 shortcut("Select", "⇥")
                 shortcut("Open", "↵")

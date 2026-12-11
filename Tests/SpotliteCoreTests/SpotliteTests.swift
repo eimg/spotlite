@@ -14,10 +14,26 @@ final class SpotliteTests: XCTestCase {
         }
     }
 
+    func testPrecisionAndInvalidResults() {
+        XCTAssertEqual(Calculator.result("123456789012345 + 1"), "123456789012346")
+        XCTAssertEqual(Calculator.result("9007199254740992 + 1"), "9007199254740993")
+        XCTAssertEqual(Calculator.result("0.3 - 0.2 - 0.1"), "0")
+        XCTAssertEqual(Calculator.result("1/3*3"), "1")
+        XCTAssertEqual(Calculator.result("100/3*3"), "100")
+        XCTAssertEqual(Calculator.result("1/1000000000000000000"), "0.000000000000000001")
+        XCTAssertNil(Calculator.result("10^-9999"))
+        XCTAssertEqual(Calculator.result("9^0.5"), "3")
+        XCTAssertEqual(Calculator.result("(-2)^3"), "-8")
+        XCTAssertNil(Calculator.result("0^-1"))
+        XCTAssertNil(Calculator.result("(-1)^0.5"))
+        XCTAssertNil(Calculator.result("."))
+    }
+
     func testEmoji() {
         let catalog = EmojiCatalog.shared
         XCTAssertEqual(catalog.all.count, 3944)
         XCTAssertEqual(catalog.categories.count, 9)
+        XCTAssertEqual(catalog.sections(query: "❤", recent: []).first?.items.first?.glyph, "❤️")
         XCTAssertEqual(catalog.sections(query: "lol", recent: ["😂"]).first?.items.first?.glyph, "😂")
         XCTAssertEqual(catalog.sections(query: "flag: myanmar", recent: []).first?.items.first?.glyph, "🇲🇲")
         XCTAssertEqual(catalog.sections(query: "👍🏿", recent: []).first?.items.first?.glyph, "👍🏿")
@@ -39,7 +55,10 @@ final class SpotliteTests: XCTestCase {
             guard case .values(let values) = generator.generate("") else { return XCTFail() }
             XCTAssertFalse(values.isEmpty)
         }
-        if case .values = Generator.number.generate("10 1") { XCTFail() }
+        for input in ["10 1", ",", "5,", "…", "10,,20", "1 2 3"] {
+            if case .values = Generator.number.generate(input) { XCTFail("Accepted invalid range: \(input)") }
+        }
+        XCTAssertEqual(Generator.number.generate("10, 10"), .values(["10"]))
         if case .values = Generator.password.generate("0") { XCTFail() }
         if case .values = Generator.lorem.generate("600") { XCTFail() }
     }
@@ -50,6 +69,39 @@ final class SpotliteTests: XCTestCase {
         XCTAssertEqual(items.map(\.port), [3000, 8080])
         XCTAssertEqual(items.last?.name, "Code Helper")
         XCTAssertEqual(items.first?.matches("300"), true)
+    }
+
+    @MainActor func testPortSelectionSurvivesOnlyTheSameListener() async {
+        let model = Palette()
+        let first = Listener(port: 3000, pid: 22, name: "node", started: 1)
+        let second = Listener(port: 30001, pid: 23, name: "node", started: 2)
+        let replacement = Listener(port: 3000, pid: 22, name: "node", started: 3)
+        model.enter(.ports)
+        defer { model.reset() }
+        model.updateListeners([first, second])
+        XCTAssertNil(model.terminationTarget)
+        model.edit("300")
+        XCTAssertNil(model.terminationTarget)
+        model.edit(":3000")
+        XCTAssertEqual(model.terminationTarget, first)
+        model.updateListeners([replacement, second])
+        XCTAssertNil(model.terminationTarget)
+        model.accept()
+        XCTAssertEqual(model.terminationTarget, replacement)
+        model.updateListeners([second], afterTermination: true)
+        XCTAssertNil(model.terminationTarget)
+        model.edit("3000")
+        XCTAssertNil(model.terminationTarget)
+        model.edit("node")
+        model.accept()
+        XCTAssertEqual(model.terminationTarget, second)
+        model.updateListeners([first, second])
+        XCTAssertEqual(model.terminationTarget, second)
+        model.updateListeners([first, replacement])
+        model.edit("3000")
+        XCTAssertNil(model.terminationTarget)
+        model.move(1)
+        XCTAssertEqual(model.terminationTarget, replacement)
     }
 
     func testStopOnlyTemporaryListener() throws {
@@ -101,6 +153,14 @@ final class SpotliteTests: XCTestCase {
         model.accept()
         model.edit("32")
         XCTAssertEqual(model.values.first?.count, 32)
+        closed = false
+        model.accept(tab: true)
+        XCTAssertFalse(closed)
+        model.accept()
+        XCTAssertTrue(closed)
+        let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        XCTAssertTrue(model.clipboard.types?.contains(concealed) == true)
+        XCTAssertEqual(model.clipboard.string(forType: .string), model.values.first)
         model.edit("")
         model.back()
         XCTAssertNil(model.generator)
@@ -111,5 +171,6 @@ final class SpotliteTests: XCTestCase {
         XCTAssertEqual(model.tool, .calc)
         model.accept()
         XCTAssertEqual(model.clipboard.string(forType: .string), "110")
+        XCTAssertFalse(model.clipboard.types?.contains(concealed) == true)
     }
 }

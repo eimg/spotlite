@@ -72,6 +72,9 @@ final class PreferencesTests: XCTestCase {
         competing.assign(first)
         XCTAssertFalse(competing.active)
         XCTAssertNotNil(competing.warning)
+        for code in [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_R, kVK_Return] {
+            XCTAssertTrue(Shortcut(code: UInt32(code), modifiers: UInt32(cmdKey), key: "Test").reserved)
+        }
         manager.toggleRecording()
         key(kVK_ANSI_Q, "q", flags: .command)
         XCTAssertEqual(manager.shortcut, first)

@@ -47,11 +47,16 @@ public struct EmojiCatalog: Sendable {
         if query.isEmpty {
             return (favorites.isEmpty ? [] : [EmojiSection(title: "Recently Used", items: favorites)]) + categories
         }
+        // Pasted symbols can omit the emoji presentation selector (e.g. ❤ vs ❤️).
+        if let exact = lookup[query] ?? lookup[query + "\u{fe0f}"] {
+            return [EmojiSection(title: "Results", items: [exact])]
+        }
+        guard query.utf8.count <= 512 else { return [] }
         let words = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         var buckets = [[Emoji]](repeating: [], count: 6)
         for item in all {
             let rank: Int
-            if item.glyph == query || item.name.lowercased() == query { rank = 0 }
+            if item.name.lowercased() == query { rank = 0 }
             else if !words.allSatisfy({ item.terms.contains($0) }) { continue }
             else if item.variant { rank = 5 }
             else if recent.contains(item.glyph) { rank = 1 }

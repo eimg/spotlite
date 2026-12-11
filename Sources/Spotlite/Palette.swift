@@ -47,7 +47,9 @@ final class Palette: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var rows: [EmojiRow] = []
     @Published private(set) var pinnedEmoji = false
-    @Published private(set) var listeners: [Listener] = []
+    @Published private(set) var ports: [Listener] = []
+    @Published private(set) var terminationTarget: Listener?
+    private var listeners: [Listener] = []
     @Published private(set) var busy = false
     @Published private(set) var notice: String?
     private var emojis: [Emoji] = []
@@ -70,12 +72,32 @@ final class Palette: ObservableObject {
             ($0 == .password && "pwd".hasPrefix(query)) || ($0 == .number && "num".hasPrefix(query))
         }
     }
-    var ports: [Listener] {
+    private func filterPorts() {
         let filter = query.hasPrefix(":") ? String(query.dropFirst()) : query
-        return listeners.filter { $0.matches(filter) }.sorted {
-            (String($0.port) == filter ? 0 : 1, $0.port, $0.pid) < (String($1.port) == filter ? 0 : 1, $1.port, $1.pid)
+        let matches = listeners.filter { $0.matches(filter) }
+        let exact = matches.filter { String($0.port) == filter }
+        ports = exact + matches.filter { String($0.port) != filter }
+        // A prefix, name match, or shared port needs an explicit selection.
+        terminationTarget = exact.count == 1 ? exact.first : nil
+    }
+
+    func updateListeners(_ list: [Listener], afterTermination: Bool = false) {
+        let previous = terminationTarget
+        let wasPopulated = !listeners.isEmpty
+        listeners = list
+        filterPorts()
+        index = 0
+        if afterTermination || wasPopulated {
+            // A rescan must never silently arm a different process at the same row or port.
+            if !afterTermination, let previous, let current = ports.firstIndex(of: previous) {
+                index = current
+                terminationTarget = previous
+            } else {
+                terminationTarget = nil
+            }
         }
     }
+
     var selectedEmoji: Emoji? { emojis[safe: index] }
     var rowID: Int { rows.last(where: { $0.id <= index })?.id ?? 0 }
     var placeholder: String { generator?.hint ?? tool?.hint ?? "What do you need?" }
@@ -108,6 +130,8 @@ final class Palette: ObservableObject {
         tool = nil
         generator = nil
         listeners = []
+        ports = []
+        terminationTarget = nil
         rows = []
         emojis = []
         edit("")
@@ -122,6 +146,7 @@ final class Palette: ObservableObject {
         values = []
         if tool == nil && Calculator.looksLikeMath(query) { tool = .calc }
         switch tool {
+        case .ports: filterPorts()
         case .emoji:
             let sections = EmojiCatalog.shared.sections(query: query, recent: recent)
             var newRows: [EmojiRow] = []
@@ -177,6 +202,10 @@ final class Palette: ObservableObject {
             target = next.id + min(index - rows[current].id, next.items.count - 1)
         } else if tool == .emoji && vertical { return }
         index = min(max(target, 0), count - 1)
+        if tool == .ports {
+            terminationTarget = ports[safe: index]
+            notice = nil
+        }
         if pinnedEmoji { pickEmoji(index) }
     }
 
@@ -211,33 +240,55 @@ final class Palette: ObservableObject {
             if let item = ports[safe: index] {
                 edit(String(item.port))
                 index = ports.firstIndex(of: item) ?? 0
+                terminationTarget = item
                 focus(true)
             }
         case .emoji:
             if tab { pickEmoji(index) }
             else if let item = selectedEmoji {
                 let updated = [item.glyph] + recent.filter { $0 != item.glyph }
-                preferences.set(Array(updated.prefix(Self.columns)), forKey: "RecentEmoji")
-                copy(item.glyph)
+                if copy(item.glyph) {
+                    preferences.set(Array(updated.prefix(Self.columns)), forKey: "RecentEmoji")
+                }
             }
         default:
-            if let value = values[safe: index] { copy(value) }
+            if !tab, let value = values[safe: index] { copy(value) }
         }
     }
 
-    private func copy(_ value: String) {
-        let board = clipboard
-        board.clearContents()
-        if board.setString(value, forType: .string) { dismiss() }
-        else { error = "Couldn’t copy. Try again." }
+    @discardableResult
+    private func copy(_ value: String) -> Bool {
+        let item = NSPasteboardItem()
+        item.setString(value, forType: .string)
+        if generator == .password {
+            // Clipboard managers may use this advisory marker to skip password history.
+            item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        }
+        clipboard.clearContents()
+        guard clipboard.writeObjects([item]) else {
+            error = "Couldn’t copy. Try again."
+            return false
+        }
+        dismiss()
+        return true
     }
 
-    func refresh(terminating target: Listener? = nil) {
+    func terminateSelection() {
+        guard tool == .ports, !busy else { return }
+        guard let target = terminationTarget, ports[safe: index] == target else {
+            if !ports.isEmpty { notice = "Select a listener with Return first" }
+            return
+        }
+        refresh(terminating: target)
+    }
+
+    private func refresh(terminating target: Listener? = nil) {
         guard tool == .ports, !busy else { return }
         busy = true
         error = nil
         notice = nil
         scanTask = Task {
+            guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .userInitiated) {
                 Result { () -> [Listener] in
                     if let target { try Ports.terminate(target); usleep(350_000) }
@@ -248,13 +299,12 @@ final class Palette: ObservableObject {
             busy = false
             switch result {
             case .success(let list):
-                listeners = list
-                index = 0
+                updateListeners(list, afterTermination: target != nil)
                 if let target {
                     notice = list.contains(target) ? "Sent SIGTERM · still listening" : "Stopped \(target.name) on :\(target.port)"
                 }
             case .failure(let failure):
-                listeners = []
+                updateListeners([])
                 error = failure.localizedDescription
             }
         }
@@ -268,8 +318,8 @@ final class Palette: ObservableObject {
                 if generator != nil { edit(text) }
                 return true
             }
-            if [36, 76].contains(event.keyCode), tool == .ports, !event.isARepeat, let selected = ports[safe: index] {
-                refresh(terminating: selected)
+            if [36, 76].contains(event.keyCode), tool == .ports {
+                if !event.isARepeat { terminateSelection() }
                 return true
             }
             if event.charactersIgnoringModifiers == "c" && (tool == .emoji || !values.isEmpty) {

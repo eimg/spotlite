@@ -31,16 +31,16 @@ Press **⌥ Space**, type the first few letters of a tool, and press **Tab** or 
 | --- | --- |
 | **Emoji** | Type `em`, press Tab, then search for `joy` or browse by category. Click an emoji or press Tab to see its name. Return copies the emoji and closes the palette. |
 | **Random** | Pick **Password** and type `32` for a 32-character password. Choose **Name** and type `mm` for a Myanmar name, or choose **Number** and enter `10 500` for an inclusive range. |
-| **Kill Port** | Filter by port or process name, check the PID and working directory, then press **⌘ Return** to request termination. Return alone selects the port. |
+| **Kill Port** | Type an exact port number or choose a listener with the arrows, a click, or Return. Check the PID and working directory, then press **⌘ Return** to request termination. |
 | **Calculator** | Type `(1250 + 350) * 1.05` directly into the palette and press Return to copy `1680`. Percentages work as fractions, so `200 * 15%` gives `30`. |
 
 <p align="center">
   <img src="docs/images/emoji.png" width="536" alt="Emoji browser with category shortcuts and a keyboard-navigable grid">
 </p>
 
-Random also generates UUIDs, example email addresses, placeholder text, and hex colors. Passwords use the system's secure random source. Spotlite stores your shortcut and up to ten recent emoji locally. Copied values go to the system clipboard, where clipboard managers may retain them.
+Random also generates UUIDs, example email addresses, placeholder text, and hex colors. Passwords use the system's secure random source. Spotlite stores your shortcut and up to ten recent emoji locally. Copied values go to the system clipboard. Spotlite marks passwords as sensitive, but clipboard managers that ignore this marker may still retain them.
 
-Kill Port lists TCP listeners owned by your user account. Before sending `SIGTERM`, Spotlite rechecks the listener and process identity. A process may ignore the signal or be restarted by a service manager. Press **⌘ R** to refresh the list.
+Kill Port lists TCP listeners owned by your user account. A partial port number, a process name, or a port shared by several processes requires an explicit selection. Refreshing the list keeps the selection only if the same listener is still present. Before sending `SIGTERM`, Spotlite rechecks the listener and process identity. A process may ignore the signal or be restarted by a service manager. Press **⌘ R** to refresh the list.
 
 ### Keyboard shortcuts
 
